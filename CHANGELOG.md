@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this project are documented here. Format:
+[Keep a Changelog](https://keepachangelog.com/); versions follow
+[semver](https://semver.org).
+
+## [0.1.0] - 2026-12-14
+
+### Added
+
+- Workspace founded (ADR-0027, ADR-0028): `rt-kit`, the runtime
+  introspection plane.
+- `rt-counters`: `CounterKind` (one typed variant per catalog capability
+  P-6, P-7, P-8, P-9, P-10, P-11, P-12, P-13, P-16, P-27) with
+  `catalog()` ids and dense indices.
+- `CounterReading`: (kind, value, ns) observations.
+- `CounterDelta`: typed monotonic deltas with documented wrap/restart
+  behavior (`DecreasePolicy`, `DeltaIntegrity`), `rate_per_sec` and
+  `rate_per_ns` with `None` at a zero denominator (L-1), sample counts
+  (L-4), and shard merge (L-2).
+- `CounterSnapshot`: fixed-size, allocation-free per-instant snapshot
+  with `deltas_from` and shard `merge`.
+- `oracle`: forever-reference naive delta and rate formulations for the
+  differential suite (MS-9).
+- Law harness (MS-8) property tests for L-1, L-2, L-3, L-4, L-9 in
+  `crates/rt-counters/tests/laws.rs`; differential suite in
+  `crates/rt-counters/tests/differential.rs`; bounded kani harnesses for
+  L-9 in `src/verify.rs`.
+- Wasm lane proof: the workspace builds for `wasm32-unknown-unknown` and
+  `wasm32-wasip1` (build-only; no wasm test runner).
