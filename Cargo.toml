@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/rt-counters", "crates/rt-alloc"]
+members = ["crates/rt-counters", "crates/rt-alloc", "crates/rt-proc"]
 resolver = "3"
 
 [workspace.package]

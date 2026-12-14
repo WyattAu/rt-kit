@@ -37,5 +37,16 @@ All notable changes to this project are documented here. Format:
   suite against its own oracle, and an integration test that installs
   `alloc-kit`'s `Tracking` allocator and drives every type from a
   scripted allocation sequence.
+- `rt-proc` (L2, native-only, depends on `rt-counters`): typed procfs
+  readers `Rss`/`Pss` (P-9, `status` + `smaps_rollup`, with Uss derived as
+  `Private_Clean + Private_Dirty` and the P-12 unaccounted value),
+  `PageFaults` (P-10, comm-safe `stat` parsing), `ContextSwitches` (P-6),
+  `Swap` (P-13, `VmSwap` + `pswpin`/`pswpout`), and `CpuTimes`
+  (`utime`/`stime`). Pure `parse_*` functions over `&str`, thin `read*`
+  wrappers, typed `ParseError`/`ProcError` (no panics), and the
+  `ProcReadings` trait mapping parsed values onto `CounterSnapshot`s.
+- `rt-proc` law harness for L-1, L-2, L-3, L-4, L-9, a differential suite
+  against its own oracle, and a Linux-gated smoke test over the host's
+  own `/proc`.
 - Wasm lane proof: the workspace builds for `wasm32-unknown-unknown` and
   `wasm32-wasip1` (build-only; no wasm test runner).

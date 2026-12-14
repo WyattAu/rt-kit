@@ -6,8 +6,8 @@ readings.
 
 This repo is in the kit-freeze discipline: one crate, fully done, before the
 next one is founded. The plane's planned crates are `rt-counters` (L0),
-`rt-alloc` (L1), `rt-proc` (L2), and `rt-perf` (L2); `rt-counters` and
-`rt-alloc` exist today.
+`rt-alloc` (L1), `rt-proc` (L2), and `rt-perf` (L2); the first three exist
+today.
 
 ## Crates
 
@@ -15,6 +15,7 @@ next one is founded. The plane's planned crates are `rt-counters` (L0),
 |-------|-------|---------|------------|
 | `rt-counters` | L0 | typed monotonic counter readings, deltas with wrap/restart integrity, rates, snapshot merge | nothing |
 | `rt-alloc` | L1 | allocation rate per work unit, live-set snapshots, churn, size-class cohorts | `alloc-kit`, `rt-counters` |
+| `rt-proc` | L2 | typed procfs readers: RSS/PSS, page faults, context switches, swap, CPU times | `rt-counters` |
 
 ## rt-counters
 
@@ -79,14 +80,48 @@ allocator and drives the types from a scripted allocation sequence.
 Evidence class: `recorded` (deterministic arithmetic over caller-supplied
 snapshots). No wall-clock threshold is claimed or gated.
 
+## rt-proc
+
+`rt-proc` reads procfs text into typed values that convert to
+`rt-counters` readings (P-6, P-9, P-10, P-13). Parsing is pure: every
+reader has a `parse_*` function over `&str` and a thin `read*` wrapper.
+
+- `Rss` / `Pss` (P-9): `VmRSS`/`VmHWM` from `status`; `Pss` and the
+  derived `Uss` (`Private_Clean + Private_Dirty`) from `smaps_rollup`.
+  `Rss::unaccounted` is the P-12 RSS-minus-PSS value as a
+  `CounterReading`.
+- `PageFaults` (P-10): `min_flt`/`maj_flt` from `stat`, parsed after the
+  comm field (which may contain spaces and parentheses).
+- `ContextSwitches` (P-6): voluntary/nonvoluntary from `status`.
+- `Swap` (P-13): `VmSwap` occupancy from `status` plus `pswpin`/`pswpout`
+  (the `vmstat` si/so columns) from `/proc/vmstat`.
+- `CpuTimes` (from `stat`'s `utime`/`stime`): the catalog names no
+  CPU-time capability, so it maps to no `CounterKind` and stays a typed
+  tick pair.
+- `ProcReadings`: the trait mapping a parsed value onto a
+  `CounterSnapshot` at a timestamp; `ParseError`/`ProcError` are the
+  typed failures (never a panic).
+- `oracle`: the forever-reference naive parsers used by the differential
+  tests (MS-9).
+
+Non-goals: `/proc/pressure` (PSI) and cgroupfs counters are `rt-perf`'s
+scope. IO lane: native-only (reads `/proc`); no wasm leg.
+
+Evidence class: `recorded` (deterministic parsing of caller-supplied
+text). The Linux-gated `/proc` smoke test asserts shape, never a host
+value.
+
 ## Laws
 
 The ADR-0028 harness applies as far as a law has a shape here:
 L-1 (zero denominator), L-2 (merge additivity), L-3 (unit scaling),
 L-4 (sample counts), and L-9 (counter delta integrity) are property
-tested; `rt-counters` also has bounded L-9 kani harnesses. The per-law
-dispositions and the proof tiers are in
-`crates/rt-counters/REQUIREMENTS.md` and `crates/rt-alloc/REQUIREMENTS.md`.
+tested; `rt-counters` also has bounded L-9 kani harnesses. `rt-proc`
+adds input resilience (L-1), snapshot union (L-2), parse scaling (L-3),
+source line counts (L-4), and delta composition through `rt-counters`
+(L-9). The per-law dispositions and the proof tiers are in
+`crates/rt-counters/REQUIREMENTS.md`, `crates/rt-alloc/REQUIREMENTS.md`,
+and `crates/rt-proc/REQUIREMENTS.md`.
 
 ## Build
 
@@ -99,13 +134,14 @@ cargo fmt --all --check
 ### Wasm lane proof
 
 `rt-counters` and `rt-alloc` are wasm-lane crates (pure logic, no threads
-or kernel interfaces). The workspace builds for both wasm targets; this is
+or kernel interfaces). `rt-proc` is native-only and is not part of this
+proof. The two wasm-lane crates build for both wasm targets; this is
 build-only evidence (no wasm test runner):
 
 ```bash
 rustup target add wasm32-unknown-unknown wasm32-wasip1   # once
-CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build --workspace --target wasm32-unknown-unknown
-CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build --workspace --target wasm32-wasip1
+CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build -p rt-counters -p rt-alloc --target wasm32-unknown-unknown
+CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build -p rt-counters -p rt-alloc --target wasm32-wasip1
 ```
 
 The target directory is private to this lane and never committed.
@@ -115,6 +151,7 @@ The target directory is private to this lane and never committed.
 ```
 crates/rt-counters/   the crate (src, tests, REQUIREMENTS.md)
 crates/rt-alloc/      the crate (src, tests, REQUIREMENTS.md)
+crates/rt-proc/       the crate (src, tests, REQUIREMENTS.md)
 ```
 
 ## License

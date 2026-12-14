@@ -238,6 +238,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rt-proc"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rt-counters",
+]
+
+[[package]]
 name = "rustix"
 version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
