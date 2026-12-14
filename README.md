@@ -6,14 +6,14 @@ readings.
 
 This repo is in the kit-freeze discipline: one crate, fully done, before the
 next one is founded. The plane's planned crates are `rt-counters` (L0),
-`rt-alloc` (L1), `rt-proc` (L2), and `rt-perf` (L2); all four exist today.
+`rt-alloc-meter` (L1), `rt-proc` (L2), and `rt-perf` (L2); all four exist today.
 
 ## Crates
 
 | Crate | Layer | Concern | Depends on |
 |-------|-------|---------|------------|
 | `rt-counters` | L0 | typed monotonic counter readings, deltas with wrap/restart integrity, rates, snapshot merge | nothing |
-| `rt-alloc` | L1 | allocation rate per work unit, live-set snapshots, churn, size-class cohorts | `alloc-kit`, `rt-counters` |
+| `rt-alloc-meter` | L1 | allocation rate per work unit, live-set snapshots, churn, size-class cohorts | `alloc-kit`, `rt-counters` |
 | `rt-proc` | L2 | typed procfs readers: RSS/PSS, page faults, context switches, swap, CPU times | `rt-counters` |
 | `rt-perf` | L2 | pressure, cgroup throttling and softirq readers; perf counter values with IPC/MPKI/TMAM | `rt-counters` |
 
@@ -51,9 +51,9 @@ arithmetic over readings a caller supplies.
 Evidence class: `recorded` (deterministic arithmetic over caller-supplied
 readings). No wall-clock threshold is claimed or gated.
 
-## rt-alloc
+## rt-alloc-meter
 
-`rt-alloc` composes `alloc-kit`'s counting-allocator snapshots into the
+`rt-alloc-meter` composes `alloc-kit`'s counting-allocator snapshots into the
 allocation quantities the catalog names (P-17..P-20). It installs no
 allocator hook: the integration test installs `alloc-kit`'s `Tracking`
 allocator and drives the types from a scripted allocation sequence.
@@ -158,7 +158,7 @@ tested; `rt-counters` also has bounded L-9 kani harnesses. `rt-proc`
 adds input resilience (L-1), snapshot union (L-2), parse scaling (L-3),
 source line counts (L-4), and delta composition through `rt-counters`
 (L-9). The per-law dispositions and the proof tiers are in
-`crates/rt-counters/REQUIREMENTS.md`, `crates/rt-alloc/REQUIREMENTS.md`,
+`crates/rt-counters/REQUIREMENTS.md`, `crates/rt-alloc-meter/REQUIREMENTS.md`,
 `crates/rt-proc/REQUIREMENTS.md`, and `crates/rt-perf/REQUIREMENTS.md`.
 
 ## Build
@@ -171,15 +171,15 @@ cargo fmt --all --check
 
 ### Wasm lane proof
 
-`rt-counters` and `rt-alloc` are wasm-lane crates (pure logic, no threads
+`rt-counters` and `rt-alloc-meter` are wasm-lane crates (pure logic, no threads
 or kernel interfaces). `rt-proc` and `rt-perf` are native-only and are not
 part of this proof. The two wasm-lane crates build for both wasm targets;
 this is build-only evidence (no wasm test runner):
 
 ```bash
 rustup target add wasm32-unknown-unknown wasm32-wasip1   # once
-CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build -p rt-counters -p rt-alloc --target wasm32-unknown-unknown
-CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build -p rt-counters -p rt-alloc --target wasm32-wasip1
+CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build -p rt-counters -p rt-alloc-meter --target wasm32-unknown-unknown
+CARGO_TARGET_DIR=$HOME/.cache/cargo-target-q1 cargo build -p rt-counters -p rt-alloc-meter --target wasm32-wasip1
 ```
 
 The target directory is private to this lane and never committed.
@@ -188,7 +188,7 @@ The target directory is private to this lane and never committed.
 
 ```
 crates/rt-counters/   the crate (src, tests, REQUIREMENTS.md)
-crates/rt-alloc/      the crate (src, tests, REQUIREMENTS.md)
+crates/rt-alloc-meter/      the crate (src, tests, REQUIREMENTS.md)
 crates/rt-proc/       the crate (src, tests, REQUIREMENTS.md)
 crates/rt-perf/       the crate (src, tests, REQUIREMENTS.md)
 ```

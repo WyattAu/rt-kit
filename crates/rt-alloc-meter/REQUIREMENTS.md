@@ -1,4 +1,4 @@
-# Requirements: rt-alloc
+# Requirements: rt-alloc-meter
 
 ## IO lane
 
@@ -7,13 +7,13 @@ Declared per the io-lanes contract. Lanes: `native-only`, `io_uring`,
 
 | Crate | Lane | Reason |
 |-------|------|--------|
-| rt-alloc | wasm | Pure arithmetic over `alloc-kit` snapshots: no threads, no syscalls, no kernel interfaces. The counting allocator it reads is plain atomics. Both wasm targets build (build-only); the property tests are native-gated. |
+| rt-alloc-meter | wasm | Pure arithmetic over `alloc-kit` snapshots: no threads, no syscalls, no kernel interfaces. The counting allocator it reads is plain atomics. Both wasm targets build (build-only); the property tests are native-gated. |
 
 ## Measurement tier (MS-1)
 
 | Crate | Tier | Why | MS items N/A |
 |-------|------|-----|--------------|
-| rt-alloc | T2 | Measurement infrastructure: produces the P-17..P-20 allocation quantities that runtime dashboards and estimators consume | MS-2 (no bench target: fixed-size arithmetic over snapshot pairs, there is no kernel to measure), MS-4 (no allocation in the library: fixed arrays and `Copy` values, so a budget is structurally zero), MS-5 (no iai target), MS-6 (no service or hot path), MS-7 (library, no distributed binary) |
+| rt-alloc-meter | T2 | Measurement infrastructure: produces the P-17..P-20 allocation quantities that runtime dashboards and estimators consume | MS-2 (no bench target: fixed-size arithmetic over snapshot pairs, there is no kernel to measure), MS-4 (no allocation in the library: fixed arrays and `Copy` values, so a budget is structurally zero), MS-5 (no iai target), MS-6 (no service or hot path), MS-7 (library, no distributed binary) |
 
 All items not listed N/A apply at the T2 column of the measurement
 standard. MS-3: the evidence class is `recorded` throughout. MS-8: the law
@@ -24,7 +24,7 @@ sampling-based estimator).
 
 ## Layer
 
-`rt-alloc` is L1: it depends on `alloc-kit` (L0, the counting allocator and
+`rt-alloc-meter` is L1: it depends on `alloc-kit` (L0, the counting allocator and
 snapshot) and `rt-counters` (L0, the L-9 delta-integrity vocabulary). The
 resident-set half of P-18 and the procfs counter sources are `rt-proc` (L2)
 work, not dependencies of this crate.

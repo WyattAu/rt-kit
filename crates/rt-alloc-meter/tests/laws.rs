@@ -5,7 +5,7 @@
 
 use alloc_kit::Snapshot;
 use proptest::prelude::*;
-use rt_alloc::{
+use rt_alloc_meter::{
     AGE_COUNT, AllocRate, CLASS_COUNT, Churn, LiveSet, SizeClass, SizeClassCohort, WorkUnit,
 };
 use rt_counters::DeltaIntegrity;

@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "crates/rt-counters",
-    "crates/rt-alloc",
+    "crates/rt-alloc-meter",
     "crates/rt-proc",
     "crates/rt-perf",
 ]
@@ -18,7 +18,7 @@ repository = "https://github.com/WyattAu/rt-kit"
 [workspace.dependencies]
 alloc-kit = "=0.1.0"
 proptest = "1"
-rt-counters = { path = "crates/rt-counters" }
+rt-counters = { version = "0.1.0", path = "crates/rt-counters" }
 
 # Estate tier-A lint posture (mirrors obs-kit / sec-kit / ds-kit).
 [workspace.lints.rust]

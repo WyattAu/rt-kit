@@ -2,7 +2,7 @@
 //! size-class classification, and a scripted cohort lifetime.
 
 use alloc_kit::Snapshot;
-use rt_alloc::{
+use rt_alloc_meter::{
     AGE_COUNT, AllocRate, CLASS_COUNT, Churn, LiveSet, RatePerUnit, SizeClass, SizeClassCohort,
     WorkUnit,
 };

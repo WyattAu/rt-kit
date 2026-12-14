@@ -1,11 +1,11 @@
 //! Differential tier (MS-9): the real reader types against the
-//! forever-oracle in `rt_alloc::oracle`.
+//! forever-oracle in `rt_alloc_meter::oracle`.
 
 #![cfg(not(target_family = "wasm"))]
 
 use alloc_kit::Snapshot;
 use proptest::prelude::*;
-use rt_alloc::{
+use rt_alloc_meter::{
     AGE_COUNT, AllocRate, CLASS_COUNT, Churn, LiveSet, SizeClass, SizeClassCohort, WorkUnit, oracle,
 };
 

@@ -1,5 +1,5 @@
 [package]
-name = "rt-alloc"
+name = "rt-alloc-meter"
 description = "Allocation rate per work unit, live-set snapshots, churn, and size-class cohort tracking over alloc-kit counters"
 version.workspace = true
 edition.workspace = true

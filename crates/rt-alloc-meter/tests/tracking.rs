@@ -10,7 +10,7 @@
 #![forbid(unsafe_code)]
 
 use alloc_kit::{Snapshot, Tracking, snapshot};
-use rt_alloc::{AGE_COUNT, AllocRate, Churn, LiveSet, SizeClass, SizeClassCohort, WorkUnit};
+use rt_alloc_meter::{AGE_COUNT, AllocRate, Churn, LiveSet, SizeClass, SizeClassCohort, WorkUnit};
 use rt_counters::DeltaIntegrity;
 
 #[global_allocator]

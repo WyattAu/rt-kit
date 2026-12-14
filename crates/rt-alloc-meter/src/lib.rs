@@ -37,7 +37,7 @@
 //!
 //! ```
 //! use alloc_kit::Snapshot;
-//! use rt_alloc::{AllocRate, LiveSet, WorkUnit};
+//! use rt_alloc_meter::{AllocRate, LiveSet, WorkUnit};
 //!
 //! let prev = Snapshot { total_allocs: 10, live_allocs: 4, live_bytes: 100 };
 //! let curr = Snapshot { total_allocs: 20, live_allocs: 6, live_bytes: 160 };
