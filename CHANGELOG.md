@@ -26,5 +26,16 @@ All notable changes to this project are documented here. Format:
   `crates/rt-counters/tests/laws.rs`; differential suite in
   `crates/rt-counters/tests/differential.rs`; bounded kani harnesses for
   L-9 in `src/verify.rs`.
+- `rt-alloc` (L1, depends on `alloc-kit` and `rt-counters`): `WorkUnit`
+  (named unit of work), `AllocRate` (allocation and net live-bytes deltas
+  per work unit, P-17, with `rate_per_unit` and zero-unit resilience L-1),
+  `LiveSet`/`LiveSetDelta` (gauge pair and signed delta, P-18), `Churn`
+  (allocations and derived frees per unit, P-19), and `SizeClassCohort`
+  (size-class x age survivor/death/promotion counters for infant
+  mortality and promotion, P-20, with elementwise histogram merge L-2).
+- `rt-alloc` law harness for L-1, L-2, L-3, L-4, L-9 plus a differential
+  suite against its own oracle, and an integration test that installs
+  `alloc-kit`'s `Tracking` allocator and drives every type from a
+  scripted allocation sequence.
 - Wasm lane proof: the workspace builds for `wasm32-unknown-unknown` and
   `wasm32-wasip1` (build-only; no wasm test runner).

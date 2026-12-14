@@ -1,0 +1,28 @@
+[package]
+name = "rt-alloc"
+description = "Allocation rate per work unit, live-set snapshots, churn, and size-class cohort tracking over alloc-kit counters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["runtime", "allocator", "introspection", "cohort", "observability"]
+categories = ["development-tools::profiling", "memory-management"]
+
+[dependencies]
+alloc-kit.workspace = true
+rt-counters.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.layers]
+tier = "L1" # depends on alloc-kit (L0) and rt-counters (L0), per ADR-0027
+
+[package.metadata.notes]
+oracle = "src/oracle.rs is the forever-reference for differential testing (MS-9)"
+evidence = "recorded: deterministic arithmetic over caller-supplied allocator snapshots; no wall-clock claims"

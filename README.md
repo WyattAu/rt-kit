@@ -6,14 +6,15 @@ readings.
 
 This repo is in the kit-freeze discipline: one crate, fully done, before the
 next one is founded. The plane's planned crates are `rt-counters` (L0),
-`rt-alloc` (L1), `rt-proc` (L2), and `rt-perf` (L2); only `rt-counters`
-exists today.
+`rt-alloc` (L1), `rt-proc` (L2), and `rt-perf` (L2); `rt-counters` and
+`rt-alloc` exist today.
 
 ## Crates
 
 | Crate | Layer | Concern | Depends on |
 |-------|-------|---------|------------|
 | `rt-counters` | L0 | typed monotonic counter readings, deltas with wrap/restart integrity, rates, snapshot merge | nothing |
+| `rt-alloc` | L1 | allocation rate per work unit, live-set snapshots, churn, size-class cohorts | `alloc-kit`, `rt-counters` |
 
 ## rt-counters
 
@@ -49,13 +50,43 @@ arithmetic over readings a caller supplies.
 Evidence class: `recorded` (deterministic arithmetic over caller-supplied
 readings). No wall-clock threshold is claimed or gated.
 
+## rt-alloc
+
+`rt-alloc` composes `alloc-kit`'s counting-allocator snapshots into the
+allocation quantities the catalog names (P-17..P-20). It installs no
+allocator hook: the integration test installs `alloc-kit`'s `Tracking`
+allocator and drives the types from a scripted allocation sequence.
+
+- `WorkUnit`: a named unit of work (name plus count); a zero count makes
+  every rate `None`, never a division by zero (L-1).
+- `AllocRate`: allocation and net live-bytes deltas per work unit from a
+  snapshot pair (P-17). A `total_allocs` decrease is documented as a
+  restart and disclosed in `DeltaIntegrity` (L-9); `rate_per_unit` returns
+  `None` on a zero-sized work unit (L-1).
+- `LiveSet` / `LiveSetDelta`: the outstanding allocation and byte gauges
+  and their signed delta (P-18).
+- `Churn`: allocations and derived frees per work unit (P-19). Frees are
+  the epoch identity `allocs_delta - live_delta`, restarted with the
+  counter epoch (L-9).
+- `SizeClassCohort`: size-class x age survivor, death, and promotion
+  counters (P-20). Objects age one bucket per `advance_unit`, deaths at
+  age 0 are infant mortality, survivors leaving the last bucket are
+  promoted. `merge` is elementwise checked addition, order-independent
+  (L-2).
+- `oracle`: the forever-reference naive implementation used by the
+  differential tests (MS-9).
+
+Evidence class: `recorded` (deterministic arithmetic over caller-supplied
+snapshots). No wall-clock threshold is claimed or gated.
+
 ## Laws
 
 The ADR-0028 harness applies as far as a law has a shape here:
 L-1 (zero denominator), L-2 (merge additivity), L-3 (unit scaling),
 L-4 (sample counts), and L-9 (counter delta integrity) are property
-tested; L-9 also has bounded kani harnesses. The per-law dispositions and
-the proof tiers are in `crates/rt-counters/REQUIREMENTS.md`.
+tested; `rt-counters` also has bounded L-9 kani harnesses. The per-law
+dispositions and the proof tiers are in
+`crates/rt-counters/REQUIREMENTS.md` and `crates/rt-alloc/REQUIREMENTS.md`.
 
 ## Build
 
@@ -67,8 +98,8 @@ cargo fmt --all --check
 
 ### Wasm lane proof
 
-`rt-counters` is a wasm-lane crate (pure logic, no threads or kernel
-interfaces). The workspace builds for both wasm targets; this is
+`rt-counters` and `rt-alloc` are wasm-lane crates (pure logic, no threads
+or kernel interfaces). The workspace builds for both wasm targets; this is
 build-only evidence (no wasm test runner):
 
 ```bash
@@ -83,6 +114,7 @@ The target directory is private to this lane and never committed.
 
 ```
 crates/rt-counters/   the crate (src, tests, REQUIREMENTS.md)
+crates/rt-alloc/      the crate (src, tests, REQUIREMENTS.md)
 ```
 
 ## License
