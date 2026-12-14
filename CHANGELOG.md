@@ -48,5 +48,16 @@ All notable changes to this project are documented here. Format:
 - `rt-proc` law harness for L-1, L-2, L-3, L-4, L-9, a differential suite
   against its own oracle, and a Linux-gated smoke test over the host's
   own `/proc`.
+- `rt-perf` (L2, native-only, depends on `rt-counters`): pressure stall
+  readers `Psi`/`PsiStall` (P-8, `some`/`full` with fixed-point averages and
+  cumulative totals), `CgroupThrottle` (P-7, `cpu.stat`), `Softirqs` with
+  typed `SoftirqName` (P-5), `PerfCounters` with IPC/MPKI/miss rates (P-1,
+  P-3), and `TopdownSlots`/`TmamClass` for the level-1 topdown classifier
+  (P-2). `perf_event_open` is out of scope in this version: it needs
+  `unsafe`, which the workspace forbids, so the crate ships the typed
+  values and derived metrics a permitted provider fills.
+- `rt-perf` law harness for L-1, L-2, L-3, L-4, L-9, a differential suite
+  against its own oracle, and a Linux-gated smoke test over the host's
+  pressure, cgroup, and softirq sources.
 - Wasm lane proof: the workspace builds for `wasm32-unknown-unknown` and
   `wasm32-wasip1` (build-only; no wasm test runner).

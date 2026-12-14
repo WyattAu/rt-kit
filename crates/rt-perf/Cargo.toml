@@ -1,0 +1,28 @@
+[package]
+name = "rt-perf"
+description = "Kernel and microarchitecture counter readers: pressure stalls, cgroup throttling, softirqs, perf counter values, and derived IPC/MPKI/TMAM"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+keywords = ["runtime", "perf", "pressure", "cgroup", "observability"]
+categories = ["development-tools::profiling"]
+
+[dependencies]
+rt-counters.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
+
+[package.metadata.layers]
+tier = "L2" # depends on rt-counters; reads /proc, /sys and perf, so the IO lane is native-only
+
+[package.metadata.notes]
+oracle = "src/oracle.rs is the forever-reference for differential testing (MS-9)"
+evidence = "recorded: deterministic parsing of caller-supplied text and arithmetic over caller-supplied counter values; the live smoke test asserts shape, never a host value"
+perf-event = "out of scope in this version: perf_event_open needs unsafe, and the workspace forbids unsafe code; PerfCounters is the typed value a permitted provider fills"

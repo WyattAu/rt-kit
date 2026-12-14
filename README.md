@@ -6,8 +6,7 @@ readings.
 
 This repo is in the kit-freeze discipline: one crate, fully done, before the
 next one is founded. The plane's planned crates are `rt-counters` (L0),
-`rt-alloc` (L1), `rt-proc` (L2), and `rt-perf` (L2); the first three exist
-today.
+`rt-alloc` (L1), `rt-proc` (L2), and `rt-perf` (L2); all four exist today.
 
 ## Crates
 
@@ -16,6 +15,7 @@ today.
 | `rt-counters` | L0 | typed monotonic counter readings, deltas with wrap/restart integrity, rates, snapshot merge | nothing |
 | `rt-alloc` | L1 | allocation rate per work unit, live-set snapshots, churn, size-class cohorts | `alloc-kit`, `rt-counters` |
 | `rt-proc` | L2 | typed procfs readers: RSS/PSS, page faults, context switches, swap, CPU times | `rt-counters` |
+| `rt-perf` | L2 | pressure, cgroup throttling and softirq readers; perf counter values with IPC/MPKI/TMAM | `rt-counters` |
 
 ## rt-counters
 
@@ -111,6 +111,44 @@ Evidence class: `recorded` (deterministic parsing of caller-supplied
 text). The Linux-gated `/proc` smoke test asserts shape, never a host
 value.
 
+## rt-perf
+
+`rt-perf` reads the kernel's performance interfaces into typed values
+(P-1, P-2, P-3, P-5, P-7, P-8). Parsing is pure: every reader has a
+`parse_*` function over `&str` and a thin `read*` wrapper.
+
+- `Psi` / `PsiStall` (P-8): `/proc/pressure/{cpu,memory,io}`: `some` and
+  (where the kernel reports it) `full` records with `avg10`/`avg60`/`avg300`
+  in hundredths of a percent and cumulative `total` in microseconds.
+- `CgroupThrottle` (P-7): cgroupfs `cpu.stat` `nr_periods`/`nr_throttled`/
+  `throttled_usec`, with `throttled_ratio` (`None` at zero periods, L-1).
+- `Softirqs` / `SoftirqRow` / `SoftirqName` (P-5): `/proc/softirqs`
+  per-CPU vector counts, typed names with a verbatim `Other` fallback.
+- `PerfCounters` (P-1, P-3): the typed instructions/cycles/cache
+  references/cache misses/dTLB misses values with `ipc`, `mpki`,
+  `llc_mpki`, `dtlb_mpki`, `cache_miss_rate` (all `None` at a zero
+  denominator, L-1) and `since` (a reset is `None`, never a guessed wrap).
+- `TopdownSlots` / `TmamClass` (P-2): the four level-1 slots counters,
+  their total, the dominant class (deterministic tie order), and each
+  class fraction.
+- `PerfReadings`: the trait mapping a parsed value onto a
+  `CounterSnapshot` at a timestamp; `ParseError`/`PerfError` are the typed
+  failures (never a panic).
+- `oracle`: the forever-reference naive parsers and arithmetic used by the
+  differential tests (MS-9).
+
+`perf_event_open` is out of scope in this version: it is a raw syscall and
+needs `unsafe`, which the workspace forbids. `PerfCounters` and
+`TopdownSlots` are the typed values a permitted provider fills.
+
+Non-goals: P-4 (NUMA) and the P-16 estimator are catalog-track work not
+built here. IO lane: native-only (reads `/proc` and cgroupfs); no wasm
+leg.
+
+Evidence class: `recorded` (deterministic parsing of caller-supplied
+text and arithmetic over caller-supplied counter values). The Linux-gated
+smoke test asserts shape, never a host value.
+
 ## Laws
 
 The ADR-0028 harness applies as far as a law has a shape here:
@@ -121,7 +159,7 @@ adds input resilience (L-1), snapshot union (L-2), parse scaling (L-3),
 source line counts (L-4), and delta composition through `rt-counters`
 (L-9). The per-law dispositions and the proof tiers are in
 `crates/rt-counters/REQUIREMENTS.md`, `crates/rt-alloc/REQUIREMENTS.md`,
-and `crates/rt-proc/REQUIREMENTS.md`.
+`crates/rt-proc/REQUIREMENTS.md`, and `crates/rt-perf/REQUIREMENTS.md`.
 
 ## Build
 
@@ -134,9 +172,9 @@ cargo fmt --all --check
 ### Wasm lane proof
 
 `rt-counters` and `rt-alloc` are wasm-lane crates (pure logic, no threads
-or kernel interfaces). `rt-proc` is native-only and is not part of this
-proof. The two wasm-lane crates build for both wasm targets; this is
-build-only evidence (no wasm test runner):
+or kernel interfaces). `rt-proc` and `rt-perf` are native-only and are not
+part of this proof. The two wasm-lane crates build for both wasm targets;
+this is build-only evidence (no wasm test runner):
 
 ```bash
 rustup target add wasm32-unknown-unknown wasm32-wasip1   # once
@@ -152,6 +190,7 @@ The target directory is private to this lane and never committed.
 crates/rt-counters/   the crate (src, tests, REQUIREMENTS.md)
 crates/rt-alloc/      the crate (src, tests, REQUIREMENTS.md)
 crates/rt-proc/       the crate (src, tests, REQUIREMENTS.md)
+crates/rt-perf/       the crate (src, tests, REQUIREMENTS.md)
 ```
 
 ## License
