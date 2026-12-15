@@ -4,10 +4,11 @@
 //!
 //! `rt-perf` is the L2 crate of the runtime introspection plane (ADR-0027).
 //! It parses Linux pressure, cgroup and softirq text into typed values, and
-//! carries the typed perf counter values with their derived metrics: IPC
-//! and MPKI (P-1), the TMAM level-1 topdown classifier (P-2), cache and
-//! TLB miss rates (P-3), softirq saturation counts (P-5), cgroup CPU
-//! throttling (P-7), and pressure stall information (P-8).
+//! carries the typed perf counter values with their derived metrics: IPC,
+//! MPKI and branch mispredict rates (P-1), the TMAM level-1 topdown
+//! classifier (P-2), cache, TLB and memory-bandwidth miss rates (P-3),
+//! softirq saturation counts (P-5), cgroup CPU throttling (P-7), and
+//! pressure stall information (P-8).
 //!
 //! Parsing is pure: every reader has a `parse_*` function over `&str`, and
 //! a thin `read*` wrapper that reads the file. Tests drive the parsers with
@@ -26,8 +27,8 @@
 //! Opening a perf event is a raw syscall, which needs `unsafe`; the
 //! workspace forbids unsafe code. This crate therefore ships the typed
 //! counter values a permitted provider fills ([`PerfCounters`],
-//! [`TopdownSlots`]) and every derived metric, but not the syscall wrapper.
-//! See `REQUIREMENTS.md`.
+//! [`BranchCounters`], [`MemBandwidth`], [`TopdownSlots`]) and every
+//! derived metric, but not the syscall wrapper. See `REQUIREMENTS.md`.
 //!
 //! # Evidence class
 //!
@@ -45,7 +46,9 @@
 //! # Example
 //!
 //! ```
-//! use rt_perf::{CgroupThrottle, PerfCounters, Psi, TopdownSlots, TmamClass};
+//! use rt_perf::{
+//!     BranchCounters, CgroupThrottle, MemBandwidth, PerfCounters, Psi, TopdownSlots, TmamClass,
+//! };
 //!
 //! let psi = Psi::parse("some avg10=1.50 avg60=0.25 avg300=0.00 total=1234\n");
 //! assert_eq!(psi.map(|psi| psi.some().total_us()), Ok(1234));
@@ -58,6 +61,13 @@
 //! let counters = PerfCounters::new(2_000, 1_000, 500, 50, 10);
 //! assert_eq!(counters.ipc(), Some(2.0));
 //! assert_eq!(counters.llc_mpki(), Some(25.0));
+//!
+//! let branches = BranchCounters::new(1_000, 50);
+//! assert_eq!(branches.branch_miss_rate(), Some(0.05));
+//!
+//! let memory = MemBandwidth::new(1_000, 100, 10, 4_000, 2_000);
+//! assert_eq!(memory.miss_hierarchy_rates(), (Some(0.1), Some(0.1)));
+//! assert_eq!(memory.bandwidth_per_ns(1_000), Some(6.0));
 //!
 //! let slots = TopdownSlots::new(70, 10, 10, 10);
 //! assert_eq!(slots.classify(), Some(TmamClass::Retiring));
@@ -177,9 +187,9 @@ impl From<ParseError> for PerfError {
 /// A parsed value that maps onto `rt-counters` readings.
 ///
 /// Only readers whose counters have a [`CounterKind`] implement this;
-/// [`Softirqs`] and [`PerfCounters`] do not, because the catalog has no
-/// kind for per-CPU softirq counts or for the P-1..P-4 perf counters
-/// today.
+/// [`Softirqs`], [`PerfCounters`], [`BranchCounters`], and
+/// [`MemBandwidth`] do not, because the catalog has no kind for per-CPU
+/// softirq counts or for the P-1..P-4 perf counters today.
 pub trait PerfReadings: Sized {
     /// Record this value's counters into `snapshot`.
     fn record(self, snapshot: &mut CounterSnapshot);
@@ -795,20 +805,14 @@ impl PerfCounters {
     /// (L-1: zero denominator).
     #[must_use]
     pub fn ipc(self) -> Option<f64> {
-        if self.cycles == 0 {
-            return None;
-        }
-        Some(self.instructions as f64 / self.cycles as f64)
+        ratio(self.instructions, self.cycles)
     }
 
     /// Misses per kilo-instruction (P-1), or `None` when no instruction
     /// retired (L-1: zero denominator).
     #[must_use]
     pub fn mpki(self, misses: u64) -> Option<f64> {
-        if self.instructions == 0 {
-            return None;
-        }
-        Some(misses as f64 / self.instructions as f64 * 1000.0)
+        per_kilo(misses, self.instructions)
     }
 
     /// Last-level cache misses per kilo-instruction (P-3).
@@ -827,10 +831,7 @@ impl PerfCounters {
     /// references (L-1: zero denominator).
     #[must_use]
     pub fn cache_miss_rate(self) -> Option<f64> {
-        if self.cache_references == 0 {
-            return None;
-        }
-        Some(self.cache_misses as f64 / self.cache_references as f64)
+        ratio(self.cache_misses, self.cache_references)
     }
 
     /// The per-counter difference from an earlier value.
@@ -849,6 +850,187 @@ impl PerfCounters {
                 .checked_sub(earlier.cache_references)?,
             cache_misses: self.cache_misses.checked_sub(earlier.cache_misses)?,
             dtlb_misses: self.dtlb_misses.checked_sub(earlier.dtlb_misses)?,
+        })
+    }
+}
+
+/// Branch counter values for one measurement window.
+///
+/// The two counters are the perf events `branch-instructions` (retired
+/// branch instructions) and `branch-misses` (mispredicted branches).
+/// Like [`PerfCounters`], this is the typed value a permitted perf
+/// provider fills: the `perf_event_open` wrapper itself is out of scope
+/// because it needs unsafe code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct BranchCounters {
+    branches: u64,
+    branch_misses: u64,
+}
+
+impl BranchCounters {
+    /// Construct a branch counter set from its two values.
+    #[must_use]
+    pub const fn new(branches: u64, branch_misses: u64) -> Self {
+        Self {
+            branches,
+            branch_misses,
+        }
+    }
+
+    /// Retired branch instructions (`branch-instructions`).
+    #[must_use]
+    pub const fn branches(self) -> u64 {
+        self.branches
+    }
+
+    /// Mispredicted branches (`branch-misses`).
+    #[must_use]
+    pub const fn branch_misses(self) -> u64 {
+        self.branch_misses
+    }
+
+    /// The mispredicted share of retired branches, or `None` when no
+    /// branch retired (L-1: zero denominator).
+    #[must_use]
+    pub fn branch_miss_rate(self) -> Option<f64> {
+        ratio(self.branch_misses, self.branches)
+    }
+
+    /// Branch mispredicts per kilo-instruction, or `None` when no
+    /// instruction retired (L-1: zero denominator).
+    #[must_use]
+    pub fn mpki(self, instructions: u64) -> Option<f64> {
+        per_kilo(self.branch_misses, instructions)
+    }
+
+    /// The per-counter difference from an earlier value.
+    ///
+    /// Returns `None` when either counter decreased: that is a reset,
+    /// and the caller must start a new baseline instead of receiving a
+    /// guessed wrap or restart delta (L-9).
+    #[must_use]
+    pub fn since(self, earlier: Self) -> Option<Self> {
+        Some(Self {
+            branches: self.branches.checked_sub(earlier.branches)?,
+            branch_misses: self.branch_misses.checked_sub(earlier.branch_misses)?,
+        })
+    }
+}
+
+/// Memory traffic and cache miss counters for one measurement window.
+///
+/// `l1d_accesses` and `l1d_misses` are the level-1 data cache access and
+/// miss counts (the perf events `mem_load_retired.l1_hit` plus
+/// `mem_load_retired.l1_miss`, or `mem_inst_retired.all_loads`, and
+/// `mem_load_retired.l1_miss`); `llc_misses` is the last-level cache miss
+/// count (`mem_load_retired.l3_miss` or
+/// `offcore_response.demand_data_rd.l3_miss`); and `dram_read_bytes` /
+/// `dram_write_bytes` are the memory traffic the uncore memory
+/// controllers report (their CAS counts times the cache line size). Like
+/// [`PerfCounters`], this is the typed value a permitted perf provider
+/// fills.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct MemBandwidth {
+    l1d_accesses: u64,
+    l1d_misses: u64,
+    llc_misses: u64,
+    dram_read_bytes: u64,
+    dram_write_bytes: u64,
+}
+
+impl MemBandwidth {
+    /// Construct a memory counter set from its five values.
+    #[must_use]
+    pub const fn new(
+        l1d_accesses: u64,
+        l1d_misses: u64,
+        llc_misses: u64,
+        dram_read_bytes: u64,
+        dram_write_bytes: u64,
+    ) -> Self {
+        Self {
+            l1d_accesses,
+            l1d_misses,
+            llc_misses,
+            dram_read_bytes,
+            dram_write_bytes,
+        }
+    }
+
+    /// Level-1 data cache accesses.
+    #[must_use]
+    pub const fn l1d_accesses(self) -> u64 {
+        self.l1d_accesses
+    }
+
+    /// Level-1 data cache misses.
+    #[must_use]
+    pub const fn l1d_misses(self) -> u64 {
+        self.l1d_misses
+    }
+
+    /// Last-level cache misses.
+    #[must_use]
+    pub const fn llc_misses(self) -> u64 {
+        self.llc_misses
+    }
+
+    /// DRAM bytes read.
+    #[must_use]
+    pub const fn dram_read_bytes(self) -> u64 {
+        self.dram_read_bytes
+    }
+
+    /// DRAM bytes written.
+    #[must_use]
+    pub const fn dram_write_bytes(self) -> u64 {
+        self.dram_write_bytes
+    }
+
+    /// Total DRAM traffic in bytes (read plus write), exactly: two `u64`
+    /// counters can exceed `u64::MAX`, so the sum is `u128`.
+    #[must_use]
+    pub fn dram_bytes(self) -> u128 {
+        u128::from(self.dram_read_bytes).saturating_add(u128::from(self.dram_write_bytes))
+    }
+
+    /// DRAM traffic per nanosecond (numerically GB/s) over an
+    /// `elapsed_ns` window, or `None` when the window is empty (L-1:
+    /// zero denominator).
+    #[must_use]
+    pub fn bandwidth_per_ns(self, elapsed_ns: u64) -> Option<f64> {
+        ratio(self.dram_bytes(), elapsed_ns)
+    }
+
+    /// The cascading cache miss rates: the L1 miss rate among L1
+    /// accesses, then the LLC miss rate among L1 misses.
+    ///
+    /// Each ratio is independently `None` at its zero denominator (L-1):
+    /// no access leaves the L1 rate undefined, and no L1 miss leaves the
+    /// LLC rate undefined.
+    #[must_use]
+    pub fn miss_hierarchy_rates(self) -> (Option<f64>, Option<f64>) {
+        (
+            ratio(self.l1d_misses, self.l1d_accesses),
+            ratio(self.llc_misses, self.l1d_misses),
+        )
+    }
+
+    /// The per-counter difference from an earlier value.
+    ///
+    /// Returns `None` when any counter decreased: that is a reset, and
+    /// the caller must start a new baseline instead of receiving a
+    /// guessed wrap or restart delta (L-9).
+    #[must_use]
+    pub fn since(self, earlier: Self) -> Option<Self> {
+        Some(Self {
+            l1d_accesses: self.l1d_accesses.checked_sub(earlier.l1d_accesses)?,
+            l1d_misses: self.l1d_misses.checked_sub(earlier.l1d_misses)?,
+            llc_misses: self.llc_misses.checked_sub(earlier.llc_misses)?,
+            dram_read_bytes: self.dram_read_bytes.checked_sub(earlier.dram_read_bytes)?,
+            dram_write_bytes: self
+                .dram_write_bytes
+                .checked_sub(earlier.dram_write_bytes)?,
         })
     }
 }
@@ -974,11 +1156,42 @@ impl TopdownSlots {
         }
         Some(self.count(class) as f64 / total as f64)
     }
+
+    /// Branch-mispredict share of the bad-speculation slots.
+    ///
+    /// Bad speculation is branch mispredicts plus machine clears; with
+    /// the `branch-misses` count from [`BranchCounters`], this ratio
+    /// attributes the class to mispredicts (near or above 1) versus
+    /// clears (well below 1). It is not clamped, because a mispredict
+    /// that costs more than one slot can exceed 1 and clamping would
+    /// hide that. It is `None` when no bad-speculation slot was observed
+    /// (L-1: zero denominator).
+    #[must_use]
+    pub fn mispredict_share(self, branches: BranchCounters) -> Option<f64> {
+        ratio(branches.branch_misses(), self.bad_speculation)
+    }
 }
 
 /// Count source lines, saturating at `u32::MAX` (L-4).
 fn line_count(text: &str) -> u32 {
     u32::try_from(text.lines().count()).unwrap_or(u32::MAX)
+}
+
+/// `numerator / denominator`, or `None` at a zero denominator (L-1).
+fn ratio(numerator: impl Into<u128>, denominator: impl Into<u128>) -> Option<f64> {
+    let denominator = denominator.into();
+    if denominator == 0 {
+        return None;
+    }
+    Some(numerator.into() as f64 / denominator as f64)
+}
+
+/// `value` per kilo of `base`, or `None` at a zero base (L-1).
+fn per_kilo(value: u64, base: u64) -> Option<f64> {
+    if base == 0 {
+        return None;
+    }
+    Some(value as f64 / base as f64 * 1000.0)
 }
 
 /// Parse an unsigned decimal with a typed error (L-1).

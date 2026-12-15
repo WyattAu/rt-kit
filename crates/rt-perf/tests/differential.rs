@@ -5,7 +5,10 @@ mod support;
 
 use proptest::prelude::*;
 use rt_perf::oracle;
-use rt_perf::{CgroupThrottle, PerfCounters, Psi, Softirqs, TmamClass, TopdownSlots};
+use rt_perf::{
+    BranchCounters, CgroupThrottle, MemBandwidth, PerfCounters, Psi, Softirqs, TmamClass,
+    TopdownSlots,
+};
 
 proptest! {
     #[test]
@@ -64,5 +67,38 @@ proptest! {
         let counters = PerfCounters::new(instructions, cycles, misses, misses, misses);
         prop_assert_eq!(counters.ipc(), oracle::ipc(instructions, cycles));
         prop_assert_eq!(counters.mpki(misses), oracle::mpki(misses, instructions));
+    }
+
+    #[test]
+    fn branch_and_memory_metrics_match_the_oracle(
+        branches in any::<u64>(),
+        misses in any::<u64>(),
+        accesses in any::<u64>(),
+        llc in any::<u64>(),
+        instructions in any::<u64>(),
+        slots in any::<u64>(),
+        elapsed in any::<u64>(),
+        read in any::<u64>(),
+        write in any::<u64>(),
+    ) {
+        let branch = BranchCounters::new(branches, misses);
+        prop_assert_eq!(branch.branch_miss_rate(), oracle::ratio(misses, branches));
+        prop_assert_eq!(branch.mpki(instructions), oracle::mpki(misses, instructions));
+
+        let memory = MemBandwidth::new(accesses, misses, llc, read, write);
+        prop_assert_eq!(
+            memory.miss_hierarchy_rates(),
+            oracle::miss_hierarchy(accesses, misses, llc)
+        );
+        prop_assert_eq!(
+            memory.bandwidth_per_ns(elapsed),
+            oracle::bandwidth_per_ns(read, write, elapsed)
+        );
+
+        let topdown = TopdownSlots::new(0, slots, 0, 0);
+        prop_assert_eq!(
+            topdown.mispredict_share(branch),
+            oracle::mispredict_share(misses, slots)
+        );
     }
 }

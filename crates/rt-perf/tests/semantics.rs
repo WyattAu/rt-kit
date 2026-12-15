@@ -4,8 +4,8 @@
 
 use rt_counters::{CounterDelta, CounterKind, CounterReading, DecreasePolicy, DeltaIntegrity};
 use rt_perf::{
-    CgroupThrottle, ParseError, PerfCounters, PerfReadings, PressureResource, Psi, PsiStall,
-    SoftirqName, Softirqs, TmamClass, TopdownSlots,
+    BranchCounters, CgroupThrottle, MemBandwidth, ParseError, PerfCounters, PerfReadings,
+    PressureResource, Psi, PsiStall, SoftirqName, Softirqs, TmamClass, TopdownSlots,
 };
 
 const PSI_CPU: &str = "some avg10=12.34 avg60=5.00 avg300=1.20 total=987654\n";
@@ -195,6 +195,64 @@ fn perf_deltas_refuse_a_reset() {
 }
 
 #[test]
+fn branch_metrics_are_the_derived_ratios() {
+    let branches = BranchCounters::new(1_000, 50);
+    assert!(close(branches.branch_miss_rate(), 0.05));
+    assert!(close(branches.mpki(5_000), 10.0));
+
+    let empty = BranchCounters::new(0, 0);
+    assert!(empty.branch_miss_rate().is_none());
+    assert!(empty.mpki(0).is_none());
+}
+
+#[test]
+fn branch_deltas_refuse_a_reset() {
+    let earlier = BranchCounters::new(100, 10);
+    let later = BranchCounters::new(150, 15);
+    assert_eq!(later.since(earlier), Some(BranchCounters::new(50, 5)));
+    assert_eq!(earlier.since(later), None);
+}
+
+#[test]
+fn memory_bandwidth_cascades_the_miss_hierarchy() {
+    let memory = MemBandwidth::new(1_000, 100, 10, 4_000, 2_000);
+    let (l1_rate, llc_rate) = memory.miss_hierarchy_rates();
+    assert!(close(l1_rate, 0.1));
+    assert!(close(llc_rate, 0.1));
+    assert!(close(memory.bandwidth_per_ns(1_000), 6.0));
+    assert_eq!(memory.dram_bytes(), 6_000);
+
+    let empty = MemBandwidth::new(0, 0, 0, 0, 0);
+    let (l1_rate, llc_rate) = empty.miss_hierarchy_rates();
+    assert!(l1_rate.is_none());
+    assert!(llc_rate.is_none());
+    assert!(empty.bandwidth_per_ns(0).is_none());
+
+    // A zero L1 miss count leaves the LLC-among-L1 ratio undefined even
+    // when L1 accesses exist.
+    let no_l1_misses = MemBandwidth::new(10, 0, 3, 0, 0);
+    let (l1_rate, llc_rate) = no_l1_misses.miss_hierarchy_rates();
+    assert!(close(l1_rate, 0.0));
+    assert!(llc_rate.is_none());
+
+    // The byte total stays exact above u64::MAX.
+    let saturated = MemBandwidth::new(0, 0, 0, u64::MAX, u64::MAX);
+    assert_eq!(saturated.dram_bytes(), u128::from(u64::MAX) * 2);
+    assert!(saturated.bandwidth_per_ns(2).is_some());
+}
+
+#[test]
+fn memory_deltas_refuse_a_reset() {
+    let earlier = MemBandwidth::new(100, 10, 1, 40, 20);
+    let later = MemBandwidth::new(150, 15, 2, 60, 30);
+    assert_eq!(
+        later.since(earlier),
+        Some(MemBandwidth::new(50, 5, 1, 20, 10))
+    );
+    assert_eq!(earlier.since(later), None);
+}
+
+#[test]
 fn tmam_truth_table() {
     let cases = [
         ((70, 10, 10, 10), TmamClass::Retiring, 0.7),
@@ -212,6 +270,26 @@ fn tmam_truth_table() {
     let empty = TopdownSlots::new(0, 0, 0, 0);
     assert_eq!(empty.classify(), None);
     assert_eq!(empty.fraction(TmamClass::Retiring), None);
+}
+
+#[test]
+fn mispredict_share_attributes_bad_speculation() {
+    let slots = TopdownSlots::new(10, 100, 10, 10);
+    assert!(close(
+        slots.mispredict_share(BranchCounters::new(1_000, 60)),
+        0.6
+    ));
+    // A mispredict that costs more than one slot is not clamped.
+    assert!(close(
+        slots.mispredict_share(BranchCounters::new(1_000, 150)),
+        1.5
+    ));
+    let no_bad_speculation = TopdownSlots::new(10, 0, 10, 10);
+    assert!(
+        no_bad_speculation
+            .mispredict_share(BranchCounters::new(1_000, 60))
+            .is_none()
+    );
 }
 
 #[test]

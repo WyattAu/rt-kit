@@ -178,3 +178,39 @@ pub fn mpki(misses: u64, instructions: u64) -> Option<f64> {
     }
     Some(misses as f64 / instructions as f64 * 1000.0)
 }
+
+/// A ratio, `None` at a zero denominator (L-1).
+#[must_use]
+pub fn ratio(numerator: u64, denominator: u64) -> Option<f64> {
+    if denominator == 0 {
+        return None;
+    }
+    Some(numerator as f64 / denominator as f64)
+}
+
+/// The cascading cache miss rates: L1 misses among L1 accesses, then LLC
+/// misses among L1 misses.
+#[must_use]
+pub fn miss_hierarchy(
+    l1_accesses: u64,
+    l1_misses: u64,
+    llc_misses: u64,
+) -> (Option<f64>, Option<f64>) {
+    (ratio(l1_misses, l1_accesses), ratio(llc_misses, l1_misses))
+}
+
+/// DRAM bytes per nanosecond over a window, `None` at a zero window.
+#[must_use]
+pub fn bandwidth_per_ns(read_bytes: u64, write_bytes: u64, elapsed_ns: u64) -> Option<f64> {
+    if elapsed_ns == 0 {
+        return None;
+    }
+    let bytes = u128::from(read_bytes) + u128::from(write_bytes);
+    Some(bytes as f64 / elapsed_ns as f64)
+}
+
+/// Branch mispredicts per bad-speculation slot, `None` at zero slots.
+#[must_use]
+pub fn mispredict_share(branch_misses: u64, bad_speculation: u64) -> Option<f64> {
+    ratio(branch_misses, bad_speculation)
+}

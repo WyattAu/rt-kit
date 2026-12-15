@@ -128,9 +128,18 @@ value.
   references/cache misses/dTLB misses values with `ipc`, `mpki`,
   `llc_mpki`, `dtlb_mpki`, `cache_miss_rate` (all `None` at a zero
   denominator, L-1) and `since` (a reset is `None`, never a guessed wrap).
+- `BranchCounters` (P-1): the typed `branch-instructions`/`branch-misses`
+  values with `branch_miss_rate` and `mpki` (both `None` at a zero
+  denominator, L-1) and `since`.
+- `MemBandwidth` (P-3): the typed L1 accesses/misses, LLC misses, and
+  DRAM read/write bytes with `dram_bytes`, `bandwidth_per_ns` (bytes per
+  ns, numerically GB/s), `miss_hierarchy_rates` (the cascading L1 and LLC
+  miss rates), and `since`; every ratio is `None` at its zero
+  denominator (L-1).
 - `TopdownSlots` / `TmamClass` (P-2): the four level-1 slots counters,
-  their total, the dominant class (deterministic tie order), and each
-  class fraction.
+  their total, the dominant class (deterministic tie order), each
+  class fraction, and `mispredict_share` (the branch-mispredict share of
+  bad-speculation slots, from `BranchCounters`).
 - `PerfReadings`: the trait mapping a parsed value onto a
   `CounterSnapshot` at a timestamp; `ParseError`/`PerfError` are the typed
   failures (never a panic).
@@ -138,8 +147,9 @@ value.
   differential tests (MS-9).
 
 `perf_event_open` is out of scope in this version: it is a raw syscall and
-needs `unsafe`, which the workspace forbids. `PerfCounters` and
-`TopdownSlots` are the typed values a permitted provider fills.
+needs `unsafe`, which the workspace forbids. `PerfCounters`,
+`BranchCounters`, `MemBandwidth`, and `TopdownSlots` are the typed values
+a permitted provider fills.
 
 Non-goals: P-4 (NUMA) and the P-16 estimator are catalog-track work not
 built here. IO lane: native-only (reads `/proc` and cgroupfs); no wasm

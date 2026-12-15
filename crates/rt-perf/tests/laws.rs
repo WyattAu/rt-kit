@@ -5,8 +5,21 @@ mod support;
 use proptest::prelude::*;
 use rt_counters::{CounterDelta, CounterKind, CounterReading, DecreasePolicy, DeltaIntegrity};
 use rt_perf::{
-    CgroupThrottle, PerfCounters, PerfReadings, Psi, PsiStall, Softirqs, TmamClass, TopdownSlots,
+    BranchCounters, CgroupThrottle, MemBandwidth, PerfCounters, PerfReadings, Psi, PsiStall,
+    Softirqs, TmamClass, TopdownSlots,
 };
+
+/// Relative closeness of two optional floating-point ratios, so scaling
+/// tests do not depend on bit-exact division.
+fn close(actual: Option<f64>, expected: Option<f64>) -> bool {
+    match (actual, expected) {
+        (Some(actual), Some(expected)) => {
+            (actual - expected).abs() <= 1e-9 * expected.abs().max(1.0)
+        }
+        (None, None) => true,
+        _ => false,
+    }
+}
 
 /// L-2: snapshots from disjoint readers merge commutatively and
 /// associatively, keeping every reading.
@@ -82,11 +95,28 @@ proptest! {
         instructions in any::<u64>(),
         cycles in any::<u64>(),
         misses in any::<u64>(),
+        branches in any::<u64>(),
+        accesses in any::<u64>(),
+        slots in any::<u64>(),
+        elapsed_ns in any::<u64>(),
     ) {
         let counters = PerfCounters::new(instructions, cycles, 0, misses, misses);
         prop_assert_eq!(counters.ipc().is_some(), cycles != 0);
         prop_assert_eq!(counters.mpki(misses).is_some(), instructions != 0);
         prop_assert_eq!(counters.cache_miss_rate(), None);
+
+        let branch = BranchCounters::new(branches, misses);
+        prop_assert_eq!(branch.branch_miss_rate().is_some(), branches != 0);
+        prop_assert_eq!(branch.mpki(instructions).is_some(), instructions != 0);
+
+        let memory = MemBandwidth::new(accesses, misses, misses, misses, misses);
+        let (l1_rate, llc_rate) = memory.miss_hierarchy_rates();
+        prop_assert_eq!(l1_rate.is_some(), accesses != 0);
+        prop_assert_eq!(llc_rate.is_some(), misses != 0);
+        prop_assert_eq!(memory.bandwidth_per_ns(elapsed_ns).is_some(), elapsed_ns != 0);
+
+        let topdown = TopdownSlots::new(0, slots, 0, 0);
+        prop_assert_eq!(topdown.mispredict_share(branch).is_some(), slots != 0);
     }
 
     /// L-1: a zero slot total has no dominant class and no fraction.
@@ -178,6 +208,49 @@ proptest! {
         prop_assert_eq!(scaled.map(|soft| soft.row("TIMER").map(|row| row.counts().to_vec())), Ok(Some(scaled_counts)));
     }
 
+    /// L-3: scaling every branch and memory counter uniformly leaves each
+    /// ratio invariant (a ratio is scale-free by construction).
+    #[test]
+    fn l3_branch_and_memory_scaling_commutes(
+        branches in 0..u64::MAX / 1_000,
+        misses in 0..u64::MAX / 1_000,
+        accesses in 0..u64::MAX / 1_000,
+        llc in 0..u64::MAX / 1_000,
+        bytes in 0..u64::MAX / 1_000,
+        instructions in 0..u64::MAX / 1_000,
+        elapsed in 1..u64::MAX / 1_000,
+        scale in 1u64..=1_000,
+    ) {
+        let base = BranchCounters::new(branches, misses);
+        let scaled = BranchCounters::new(branches * scale, misses * scale);
+        prop_assert!(close(scaled.branch_miss_rate(), base.branch_miss_rate()));
+        prop_assert!(close(
+            scaled.mpki(instructions * scale),
+            base.mpki(instructions)
+        ));
+
+        let base = MemBandwidth::new(accesses, misses, llc, bytes, bytes);
+        let scaled = MemBandwidth::new(
+            accesses * scale,
+            misses * scale,
+            llc * scale,
+            bytes * scale,
+            bytes * scale,
+        );
+        prop_assert!(close(
+            scaled.miss_hierarchy_rates().0,
+            base.miss_hierarchy_rates().0
+        ));
+        prop_assert!(close(
+            scaled.miss_hierarchy_rates().1,
+            base.miss_hierarchy_rates().1
+        ));
+        prop_assert!(close(
+            scaled.bandwidth_per_ns(elapsed * scale),
+            base.bandwidth_per_ns(elapsed)
+        ));
+    }
+
     /// L-4: every read carries its source line count.
     #[test]
     fn l4_reads_carry_line_counts(
@@ -194,6 +267,30 @@ proptest! {
         if let Ok(parsed) = Softirqs::parse(&softirqs) {
             prop_assert_eq!(parsed.lines(), u32::try_from(softirqs.lines().count()).unwrap_or(u32::MAX));
         }
+    }
+
+    /// L-4: counter sets carry their counts verbatim, never a normalized
+    /// or hidden value.
+    #[test]
+    fn l4_counter_sets_carry_their_counts(
+        branches in any::<u64>(),
+        misses in any::<u64>(),
+        accesses in any::<u64>(),
+        llc in any::<u64>(),
+        read in any::<u64>(),
+        write in any::<u64>(),
+    ) {
+        let branch = BranchCounters::new(branches, misses);
+        prop_assert_eq!(branch.branches(), branches);
+        prop_assert_eq!(branch.branch_misses(), misses);
+
+        let memory = MemBandwidth::new(accesses, misses, llc, read, write);
+        prop_assert_eq!(memory.l1d_accesses(), accesses);
+        prop_assert_eq!(memory.l1d_misses(), misses);
+        prop_assert_eq!(memory.llc_misses(), llc);
+        prop_assert_eq!(memory.dram_read_bytes(), read);
+        prop_assert_eq!(memory.dram_write_bytes(), write);
+        prop_assert_eq!(memory.dram_bytes(), u128::from(read) + u128::from(write));
     }
 
     /// L-9: parsed counters delta through `rt-counters`.

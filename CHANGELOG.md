@@ -59,5 +59,12 @@ All notable changes to this project are documented here. Format:
 - `rt-perf` law harness for L-1, L-2, L-3, L-4, L-9, a differential suite
   against its own oracle, and a Linux-gated smoke test over the host's
   pressure, cgroup, and softirq sources.
+- `rt-perf` branch and memory counter families: `BranchCounters`
+  (`branch-instructions`/`branch-misses` with `branch_miss_rate`, `mpki`,
+  and reset-safe `since`) and `MemBandwidth` (L1 accesses/misses, LLC
+  misses, DRAM read/write bytes with `dram_bytes`, `bandwidth_per_ns`,
+  the cascading `miss_hierarchy_rates`, and `since`), both L-1 safe, plus
+  `TopdownSlots::mispredict_share` for the branch-mispredict share of bad
+  speculation.
 - Wasm lane proof: the workspace builds for `wasm32-unknown-unknown` and
   `wasm32-wasip1` (build-only; no wasm test runner).
