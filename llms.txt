@@ -1,0 +1,25 @@
+# rt-kit
+
+> Typed monotonic counter readings, deltas with wrap/restart integrity, rates, and snapshot merge. Part of the WyattAu estate: https://wyattsnotes.wyattau.com
+
+## Crates
+
+- [rt-counters](https://docs.rs/rt-counters): v0.1.0, Typed monotonic counter readings, deltas with wrap/restart integrity, rates, and snapshot merge
+- [rt-alloc-meter](https://docs.rs/rt-alloc-meter): v0.1.0, Allocation rate per work unit, live-set snapshots, churn, and size-class cohort tracking over alloc-kit counters
+- [rt-perf](https://docs.rs/rt-perf): v0.1.0, Kernel and microarchitecture counter readers: pressure stalls, cgroup throttling, softirqs, perf counter values, and derived IPC/MPKI/TMAM
+- [rt-proc](https://docs.rs/rt-proc): v0.1.0, Typed procfs readers: RSS/PSS, page faults, context switches, swap, and CPU times as runtime counter values
+
+## Docs
+
+- [rt-kit site](https://rt-kit.wyattau.com/)
+- [Source](https://github.com/WyattAu/rt-kit)
+- [Wyatt's Notes hub](https://wyattsnotes.wyattau.com/)
+- [Estate tools](https://tools.wyattau.com/)
+
+## Related estate sites
+
+- [test-kit](https://test-kit.wyattau.com/): same estate area, Testing-rigor kit (roadmap Part 7 R-1): test-kit crate (busy_block_on executor p
+- [bench-kit](https://bench-kit.wyattau.com/): same estate area, Benchmarking-rigor kit (roadmap Part 7 R-2): bench-kit crate (deterministic fixt
+- [num-kit](https://num-kit.wyattau.com/): same estate area, Numerical computing kit: num-linalg (Gaussian elimination with partial pivoting,
+- [text-kit](https://text-kit.wyattau.com/): same estate area, Text processing kit: text-kit crate (char-boundary-safe truncate and grapheme/wo
+- [hash-kit](https://hash-kit.wyattau.com/): same estate area, Non-cryptographic hashing kit: hash-fast (streaming-correct FxHash, split-write 
